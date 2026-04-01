@@ -1,7 +1,6 @@
 import numpy as np
 import torch
 import math
-import torchvision
 import torch.nn as nn
 import torch.nn.functional as F
 
@@ -116,8 +115,9 @@ class WAFTv2(nn.Module):
         '''
         @img: (B,C,H,W) in range 0-255, RGB order
         '''
-        tf = torchvision.transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225], inplace=False)
-        return tf(img/255.0).contiguous()
+        mean = torch.tensor([0.485, 0.456, 0.406], device=img.device, dtype=img.dtype).view(1, 3, 1, 1)
+        std  = torch.tensor([0.229, 0.224, 0.225], device=img.device, dtype=img.dtype).view(1, 3, 1, 1)
+        return ((img / 255.0) - mean) / std
 
     def forward(self, image1, image2, iters=None, flow_gt=None):
         """ Estimate optical flow between pair of frames """

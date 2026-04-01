@@ -2,7 +2,6 @@ import torch
 import torch.nn as nn
 import timm
 import numpy as np
-import torchvision
 import torch.nn.functional as F
 
 import sys
@@ -41,5 +40,6 @@ def normalize_image(img):
     '''
     @img: (B,C,H,W) in range 0-255, RGB order
     '''
-    tf = torchvision.transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225], inplace=False)
-    return tf(img/255.0).contiguous()
+    mean = torch.tensor([0.485, 0.456, 0.406], device=img.device, dtype=img.dtype).view(1, 3, 1, 1)
+    std  = torch.tensor([0.229, 0.224, 0.225], device=img.device, dtype=img.dtype).view(1, 3, 1, 1)
+    return ((img / 255.0) - mean) / std

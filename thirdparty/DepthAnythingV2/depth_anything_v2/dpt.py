@@ -2,7 +2,13 @@ import cv2
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-from torchvision.transforms import Compose
+def Compose(transforms):
+    """Minimal Compose replacement — applies a list of callables in sequence."""
+    def _apply(x):
+        for t in transforms:
+            x = t(x)
+        return x
+    return _apply
 
 from .dinov2 import DINOv2
 from .util.blocks import FeatureFusionBlock, _make_scratch
