@@ -55,14 +55,30 @@ class ResNet18Deconv(nn.Module):
         out_1 = self.proj_1(out_1 + self.up_2(out_2))
         return [out_1, out_2, out_3, out_4]
 
+# Feature dimensions for each DepthAnythingV2 encoder variant.
+# Dict-only lookup — no file I/O — so pretrain_dim can be derived even
+# when the checkpoint is absent (i.e. when da_feature is not loaded).
+_DAV2_DIM = {'vitl': 256, 'vitb': 128, 'vits': 64}
+
+
 class ViTWarpV8(nn.Module):
     def __init__(self, args):
         super().__init__()
         self.args = args
-        self.da_feature = self.freeze_(DepthAnythingFeature(encoder=args.dav2_backbone))
-        self.pretrain_dim = self.da_feature.model_configs[args.dav2_backbone]['features']
-        self.network_dim = MODEL_CONFIGS[args.network_backbone]['features']
-        self.refine_net = VisionTransformer(args.network_backbone, self.network_dim, patch_size=8)
+        # Load DepthAnything feature extractor only when the backbone type
+        # explicitly requests it. For non-dav2/dinov3 configs (e.g. when
+        # this module is instantiated for weight inspection without the
+        # depth-anything checkpoint present), da_feature is left as None.
+        if args.network_backbone in ('dav2', 'dinov3'):
+            self.da_feature = self.freeze_(DepthAnythingFeature(encoder=args.dav2_backbone))
+        else:
+            self.da_feature = None
+        # pretrain_dim from dict — safe whether or not da_feature is loaded.
+        self.pretrain_dim = _DAV2_DIM[args.dav2_backbone]
+        # The refinement ViT size mirrors the dav2_backbone variant used at
+        # training time (both are 'vits' in the downstream checkpoint).
+        self.network_dim = MODEL_CONFIGS[args.dav2_backbone]['features']
+        self.refine_net = VisionTransformer(args.dav2_backbone, self.network_dim, patch_size=8)
         self.fnet = ResNet18Deconv(self.pretrain_dim//2 + 3, 64)
         self.fmap_conv = nn.Conv2d(self.pretrain_dim//2 + 64, self.network_dim, kernel_size=1, stride=1, padding=0, bias=True)
         self.hidden_conv = nn.Conv2d(self.network_dim*2, self.network_dim, kernel_size=1, stride=1, padding=0, bias=True)
@@ -126,6 +142,13 @@ class ViTWarpV8(nn.Module):
         flow_predictions = []
         info_predictions = [] 
         N, _, H, W = image1.shape
+        if self.da_feature is None:
+            raise RuntimeError(
+                "ViTWarpV8.forward() called without da_feature. "
+                "Use WAFT-dav2 (network_backbone='dav2') to load the "
+                "DepthAnything feature extractor, or use WAFTv2 with "
+                "feature_encoder='twins' for the twins backbone."
+            )
         # initial feature
         da_feature1 = self.da_feature(image1)
         da_feature2 = self.da_feature(image2)
